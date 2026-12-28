@@ -422,7 +422,7 @@ func (r *ClusterResource) Update(ctx context.Context, req resource.UpdateRequest
 	resp.Diagnostics.Append(r.writeState(ctx, &resp.State, result.Cluster, &data)...)
 
 	if status := result.Cluster.ControlPlaneStatus; slices.Contains(clusterFailedStatuses, status) {
-		resp.Diagnostics.AddError("Rollout Not Retried", rolloutNotRetriedError("Cluster", status,
+		resp.Diagnostics.AddError("Rollout Not Retried", rolloutNotRetriedError("Cluster", status, "Roll out the last revision again on the meltcloud console.",
 			fmt.Sprintf("%s/ui/orgs/%s/clusters/%d/revisions", r.client.Endpoint, r.client.Organization, data.ID.ValueInt64())))
 	}
 }

@@ -53,7 +53,7 @@ resource "meltcloud_machine_pool" "example" {
 - `id` (Number) Internal ID of the Machine Pool on meltcloud
 - `kubernetes_bundle` (String) Name of the Kubernetes Bundle currently applied, e.g. `1.35.5-melt.30`
 - `patch_version` (String) Kubernetes patch version of the machine pool (Kubelet)
-- `status` (String) Status of the Machine Pool, e.g. `ready`. If it is `update_cancelled` or `update_failed`, the last change did not finish rolling out, and the other attributes show the configuration of that change, not the one running. The next apply plans to roll it out again, but foundry does not roll out an unchanged configuration again: the apply fails until the last revision is reapplied in the console or the configuration changes.
+- `status` (String) Status of the Machine Pool, e.g. `ready`. If it is `update_cancelled` or `update_failed`, the last change did not finish rolling out, and the other attributes show the configuration of that change, not the one running. The next apply tries to roll it out again, but foundry does not retry an unchanged configuration, so the apply fails until you recover the pool. On the meltcloud console, first choose "Roll out again" for the last revision of each Machine whose update did not finish, then for the last revision of the Machine Pool.
 
 ## Import
 

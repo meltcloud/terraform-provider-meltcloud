@@ -32,9 +32,20 @@ func rolloutStatusDesc(subject string, failed []string) string {
 		"rolling out, and the other attributes show the configuration of that change, not the one running."
 }
 
-// Added to rolloutStatusDesc on the pools, which foundry rolls out only when the configuration changes.
-const poolRetryDesc = " The next apply plans to roll it out again, but foundry does not roll out an unchanged " +
-	"configuration again: the apply fails until the last revision is reapplied in the console or the configuration changes."
+// How to recover a pool, which foundry rolls out only when the configuration changes. Machines and nodes the
+// failed rollout left behind block the pool's next rollout, so they come first.
+const (
+	machinePoolRecovery = "On the meltcloud console, first choose \"Roll out again\" for the last revision of each Machine " +
+		"whose update did not finish, then for the last revision of the Machine Pool."
+	elasticNodePoolRecovery = "On the meltcloud console, first force remove each cancelled or failed Elastic Node, " +
+		"which skips draining it, then choose \"Roll out again\" for the last revision of the Elastic Node Pool."
+)
+
+// poolRetryDesc is added to rolloutStatusDesc on the pools.
+func poolRetryDesc(recovery string) string {
+	return " The next apply tries to roll it out again, but foundry does not retry an unchanged configuration, " +
+		"so the apply fails until you recover the pool. " + recovery
+}
 
 func retryFailedRollout(failed []string) planmodifier.String {
 	return retryFailedRolloutModifier{failed: failed}
@@ -68,8 +79,7 @@ func (m retryFailedRolloutModifier) PlanModifyString(ctx context.Context, req pl
 // rolloutNotRetriedError describes a resource still in a failed status after an update. That happens when
 // foundry had nothing new to roll out: the pools only roll out a revision that differs from their current one,
 // and after a failed rollout the current one is the revision that failed.
-func rolloutNotRetriedError(kind, status, consoleURL string) string {
-	return fmt.Sprintf("The last rollout of the %s did not finish (status %s), and foundry did not roll it out again. "+
-		"Reapply the last revision in the console, or change the configuration: %s",
-		kind, status, consoleURL)
+func rolloutNotRetriedError(kind, status, recovery, consoleURL string) string {
+	return fmt.Sprintf("The last rollout of the %s did not finish (status %s), and foundry did not roll it out again. %s %s",
+		kind, status, recovery, consoleURL)
 }

@@ -6,9 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"testing"
-
 	"terraform-provider-meltcloud/internal/client"
+	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -76,9 +75,13 @@ func TestStatusAttributesRetryFailedRollouts(t *testing.T) {
 		"elastic node pool": elasticNodePoolResourceAttributes()["status"],
 	}
 	for name, attr := range cases {
-		modifiers := attr.(schema.StringAttribute).PlanModifiers
+		status, ok := attr.(schema.StringAttribute)
+		if !ok {
+			t.Errorf("%s: status is a %T, want a string attribute", name, attr)
+			continue
+		}
 		found := false
-		for _, m := range modifiers {
+		for _, m := range status.PlanModifiers {
 			if _, ok := m.(retryFailedRolloutModifier); ok {
 				found = true
 			}
@@ -113,10 +116,11 @@ func fakeFoundry(t *testing.T, routes map[string]fakeRoute) *client.Client {
 	return client.New(server.URL, "org", "key", nil)
 }
 
-func fakeCluster(status, releaseChannel string, manualVersion *string) map[string]any {
+// fakeCluster is pinned to a manual version, as in plannedCluster.
+func fakeCluster(status string) map[string]any {
 	return map[string]any{
 		"id": 7, "name": "c", "control_plane_status": status, "user_version": "1.34", "patch_version": "1.34.8",
-		"release_channel": releaseChannel, "manual_version": manualVersion, "kubernetes_bundle": "1.34.8-melt.32",
+		"release_channel": "manual", "manual_version": "1.34.8-melt.32", "kubernetes_bundle": "1.34.8-melt.32",
 		"kubeconfig": "", "kubeconfig_user": "", "pod_cidr": "10.0.0.0/16", "service_cidr": "10.1.0.0/16",
 		"dns_service_ip": "10.1.0.10", "addon_kube_proxy": true, "addon_core_dns": true, "high_availability": false,
 	}
@@ -140,8 +144,11 @@ func clusterPlan(ctx context.Context, t *testing.T, s schema.Schema, data Cluste
 	return plan
 }
 
-func plannedCluster(s schema.Schema) ClusterResourceModel {
-	kubeConfigType := s.Attributes["kubeconfig"].GetType().(types.ObjectType)
+func plannedCluster(t *testing.T, s schema.Schema) ClusterResourceModel {
+	kubeConfigType, ok := s.Attributes["kubeconfig"].GetType().(types.ObjectType)
+	if !ok {
+		t.Fatalf("kubeconfig is a %s, want an object", s.Attributes["kubeconfig"].GetType())
+	}
 	return ClusterResourceModel{
 		ID:                 types.Int64Unknown(),
 		Name:               types.StringValue("c"),
@@ -168,19 +175,18 @@ func plannedCluster(s schema.Schema) ClusterResourceModel {
 func TestClusterCreateKeepsTheClusterWhenTheOperationFails(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	manual := "1.34.8-melt.32"
 	r := &ClusterResource{client: fakeFoundry(t, map[string]fakeRoute{
 		"POST clusters": {http.StatusAccepted, map[string]any{
-			"cluster":   fakeCluster("pending", "manual", &manual),
+			"cluster":   fakeCluster("pending"),
 			"operation": map[string]any{"id": 1, "status": "pending"},
 		}},
 		"GET operations/1": failedOperation,
-		"GET clusters/7":   {http.StatusOK, map[string]any{"cluster": fakeCluster("pending", "manual", &manual)}},
+		"GET clusters/7":   {http.StatusOK, map[string]any{"cluster": fakeCluster("pending")}},
 	})}
 
 	s := clusterSchema(ctx)
 	resp := &resource.CreateResponse{State: tfsdk.State{Schema: s, Raw: tftypes.NewValue(s.Type().TerraformType(ctx), nil)}}
-	r.Create(ctx, resource.CreateRequest{Plan: clusterPlan(ctx, t, s, plannedCluster(s))}, resp)
+	r.Create(ctx, resource.CreateRequest{Plan: clusterPlan(ctx, t, s, plannedCluster(t, s))}, resp)
 
 	if !resp.Diagnostics.HasError() {
 		t.Fatal("got no error, want the failed operation")
@@ -200,18 +206,17 @@ func TestClusterCreateKeepsTheClusterWhenTheOperationFails(t *testing.T) {
 func TestClusterUpdateStoresTheFailedStatus(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	manual := "1.34.8-melt.32"
 	r := &ClusterResource{client: fakeFoundry(t, map[string]fakeRoute{
 		"PUT clusters/7": {http.StatusAccepted, map[string]any{
-			"cluster":   fakeCluster("updating", "manual", &manual),
+			"cluster":   fakeCluster("updating"),
 			"operation": map[string]any{"id": 1, "status": "pending"},
 		}},
 		"GET operations/1": failedOperation,
-		"GET clusters/7":   {http.StatusOK, map[string]any{"cluster": fakeCluster("update_cancelled", "manual", &manual)}},
+		"GET clusters/7":   {http.StatusOK, map[string]any{"cluster": fakeCluster("update_cancelled")}},
 	})}
 
 	s := clusterSchema(ctx)
-	planned := plannedCluster(s)
+	planned := plannedCluster(t, s)
 	planned.ID = types.Int64Value(7)
 	prior := tfsdk.State{Schema: s, Raw: tftypes.NewValue(s.Type().TerraformType(ctx), nil)}
 	resp := &resource.UpdateResponse{State: prior}

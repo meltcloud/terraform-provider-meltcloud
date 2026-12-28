@@ -83,7 +83,7 @@ func machinePoolResourceAttributes() map[string]schema.Attribute {
 		"manual_version":    manualVersionAttribute(),
 		"kubernetes_bundle": kubernetesBundleAttribute(),
 		"status": schema.StringAttribute{
-			MarkdownDescription: rolloutStatusDesc("Machine Pool", machinePoolFailedStatuses) + poolRetryDesc,
+			MarkdownDescription: rolloutStatusDesc("Machine Pool", machinePoolFailedStatuses) + poolRetryDesc(machinePoolRecovery),
 			Computed:            true,
 			PlanModifiers: []planmodifier.String{
 				retryFailedRollout(machinePoolFailedStatuses),
@@ -221,7 +221,7 @@ func (r *MachinePoolResource) Update(ctx context.Context, req resource.UpdateReq
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 
 	if status := result.MachinePool.Status; slices.Contains(machinePoolFailedStatuses, status) {
-		resp.Diagnostics.AddError("Rollout Not Retried", rolloutNotRetriedError("Machine Pool", status,
+		resp.Diagnostics.AddError("Rollout Not Retried", rolloutNotRetriedError("Machine Pool", status, machinePoolRecovery,
 			fmt.Sprintf("%s/ui/orgs/%s/clusters/%d/machine_pools/%d/revisions",
 				r.client.Endpoint, r.client.Organization, data.ClusterId.ValueInt64(), data.ID.ValueInt64())))
 	}

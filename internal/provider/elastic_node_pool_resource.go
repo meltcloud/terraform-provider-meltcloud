@@ -103,7 +103,7 @@ func elasticNodePoolResourceAttributes() map[string]schema.Attribute {
 			Required:            true,
 		},
 		"status": schema.StringAttribute{
-			MarkdownDescription: rolloutStatusDesc("Elastic Node Pool", elasticNodePoolFailedStatuses) + poolRetryDesc,
+			MarkdownDescription: rolloutStatusDesc("Elastic Node Pool", elasticNodePoolFailedStatuses) + poolRetryDesc(elasticNodePoolRecovery),
 			Computed:            true,
 			PlanModifiers: []planmodifier.String{
 				retryFailedRollout(elasticNodePoolFailedStatuses),
@@ -307,7 +307,7 @@ func (r *ElasticNodePoolResource) Update(ctx context.Context, req resource.Updat
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 
 	if status := result.ElasticNodePool.Status; slices.Contains(elasticNodePoolFailedStatuses, status) {
-		resp.Diagnostics.AddError("Rollout Not Retried", rolloutNotRetriedError("Elastic Node Pool", status,
+		resp.Diagnostics.AddError("Rollout Not Retried", rolloutNotRetriedError("Elastic Node Pool", status, elasticNodePoolRecovery,
 			fmt.Sprintf("%s/ui/orgs/%s/clusters/%d/elastic_node_pools/%d/revisions",
 				r.client.Endpoint, r.client.Organization, data.ClusterID.ValueInt64(), data.ID.ValueInt64())))
 	}
