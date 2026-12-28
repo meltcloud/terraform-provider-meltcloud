@@ -292,6 +292,15 @@ func (r *EnrollmentImageResource) Create(ctx context.Context, req resource.Creat
 		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to create enrollment image, got error: %s", err))
 		return
 	}
+
+	// Saved before waiting, so an image whose build fails or is interrupted stays in the state, tainted.
+	data.ID = types.Int64Value(result.EnrollmentImage.ID)
+	r.setValues(result.EnrollmentImage, &data)
+	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	if result.Operation == nil {
 		resp.Diagnostics.AddError("Server Error", "Created enrollment image, but did not get operation")
 		return
@@ -303,13 +312,12 @@ func (r *EnrollmentImageResource) Create(ctx context.Context, req resource.Creat
 		return
 	}
 
-	result, err = r.client.EnrollmentImage().Get(ctx, result.EnrollmentImage.ID)
+	result, err = r.client.EnrollmentImage().Get(ctx, data.ID.ValueInt64())
 	if err != nil {
 		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to read enrollment image, got error: %s", err))
 		return
 	}
 
-	data.ID = types.Int64Value(result.EnrollmentImage.ID)
 	r.setValues(result.EnrollmentImage, &data)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }

@@ -106,6 +106,7 @@ resource "helm_release" "cilium" {
 
 ### Read-Only
 
+- `control_plane_status` (String) Status of the cluster control plane, e.g. `ready`. If it is `update_cancelled`, the last change did not finish rolling out, and the other attributes show the configuration of that change, not the one running. The next apply rolls it out again.
 - `id` (Number) Internal ID of the Cluster in meltcloud
 - `kubeconfig` (Attributes, Sensitive) Kubeconfig values for the admin user (see [below for nested schema](#nestedatt--kubeconfig))
 - `kubeconfig_raw` (String, Sensitive) Kubeconfig file for the admin user

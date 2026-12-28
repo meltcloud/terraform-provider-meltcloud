@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"terraform-provider-meltcloud/internal/client"
 	"terraform-provider-meltcloud/internal/kubernetes"
 
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -15,6 +17,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -36,22 +39,23 @@ type ClusterResource struct {
 
 // ClusterResourceModel describes the resource data model.
 type ClusterResourceModel struct {
-	ID                types.Int64  `tfsdk:"id"`
-	Name              types.String `tfsdk:"name"`
-	Version           types.String `tfsdk:"version"`
-	PatchVersion      types.String `tfsdk:"patch_version"`
-	ReleaseChannel    types.String `tfsdk:"release_channel"`
-	ManualVersion     types.String `tfsdk:"manual_version"`
-	KubernetesBundle  types.String `tfsdk:"kubernetes_bundle"`
-	PodCIDR           types.String `tfsdk:"pod_cidr"`
-	ServiceCIDR       types.String `tfsdk:"service_cidr"`
-	DNSServiceIP      types.String `tfsdk:"dns_service_ip"`
-	AddonKubeProxy    types.Bool   `tfsdk:"addon_kube_proxy"`
-	AddonCoreDNS      types.Bool   `tfsdk:"addon_core_dns"`
-	HighAvailability  types.Bool   `tfsdk:"high_availability"`
-	KubeConfigRaw     types.String `tfsdk:"kubeconfig_raw"`
-	KubeConfig        types.Object `tfsdk:"kubeconfig"`
-	KubeConfigUserRaw types.String `tfsdk:"kubeconfig_user_raw"`
+	ID                 types.Int64  `tfsdk:"id"`
+	Name               types.String `tfsdk:"name"`
+	ControlPlaneStatus types.String `tfsdk:"control_plane_status"`
+	Version            types.String `tfsdk:"version"`
+	PatchVersion       types.String `tfsdk:"patch_version"`
+	ReleaseChannel     types.String `tfsdk:"release_channel"`
+	ManualVersion      types.String `tfsdk:"manual_version"`
+	KubernetesBundle   types.String `tfsdk:"kubernetes_bundle"`
+	PodCIDR            types.String `tfsdk:"pod_cidr"`
+	ServiceCIDR        types.String `tfsdk:"service_cidr"`
+	DNSServiceIP       types.String `tfsdk:"dns_service_ip"`
+	AddonKubeProxy     types.Bool   `tfsdk:"addon_kube_proxy"`
+	AddonCoreDNS       types.Bool   `tfsdk:"addon_core_dns"`
+	HighAvailability   types.Bool   `tfsdk:"high_availability"`
+	KubeConfigRaw      types.String `tfsdk:"kubeconfig_raw"`
+	KubeConfig         types.Object `tfsdk:"kubeconfig"`
+	KubeConfigUserRaw  types.String `tfsdk:"kubeconfig_user_raw"`
 }
 
 type KubeConfigResourceModel struct {
@@ -83,6 +87,14 @@ func clusterResourceAttributes() map[string]schema.Attribute {
 			Required:            true,
 			PlanModifiers: []planmodifier.String{
 				stringplanmodifier.RequiresReplace(),
+			},
+		},
+		"control_plane_status": schema.StringAttribute{
+			MarkdownDescription: rolloutStatusDesc("cluster control plane", clusterFailedStatuses) +
+				" The next apply rolls it out again.",
+			Computed: true,
+			PlanModifiers: []planmodifier.String{
+				retryFailedRollout(clusterFailedStatuses),
 			},
 		},
 		"version": versionAttribute("Kubernetes minor version of the cluster control plane"),
@@ -252,6 +264,14 @@ func (r *ClusterResource) Create(ctx context.Context, req resource.CreateRequest
 		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to create cluster, got error: %s", err))
 		return
 	}
+
+	// Saved before waiting, so a cluster whose creation fails or is interrupted stays in the state, tainted.
+	data.ID = types.Int64Value(clusterCreateResult.Cluster.ID)
+	resp.Diagnostics.Append(r.writeState(ctx, &resp.State, clusterCreateResult.Cluster, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	if clusterCreateResult.Operation == nil {
 		resp.Diagnostics.AddError("Server Error", "Created cluster, but did not get operation")
 		return
@@ -260,28 +280,17 @@ func (r *ClusterResource) Create(ctx context.Context, req resource.CreateRequest
 	_, err = r.client.Operation().PollUntilDone(ctx, clusterCreateResult.Operation.ID)
 	if err != nil {
 		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("error during creation of cluster, got error: %s", err))
+		r.refreshState(ctx, &resp.State, &data)
 		return
 	}
 
-	clusterGetResult, err := r.client.Cluster().Get(ctx, clusterCreateResult.Cluster.ID)
+	clusterGetResult, err := r.client.Cluster().Get(ctx, data.ID.ValueInt64())
 	if err != nil {
 		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to read cluster, got error: %s", err))
 		return
 	}
 
-	data.ID = types.Int64Value(clusterGetResult.Cluster.ID)
-	r.setValues(clusterGetResult.Cluster, &data)
-
-	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
-
-	kubeConfigResourceModel, kErr := r.getKubeConfigResourceModel(clusterGetResult.Cluster.KubeConfig)
-	if kErr != nil {
-		resp.Diagnostics.AddError("Client Error", kErr.Error())
-		return
-	}
-
-	diags := resp.State.SetAttribute(ctx, path.Root("kubeconfig"), kubeConfigResourceModel)
-	resp.Diagnostics.Append(diags...)
+	resp.Diagnostics.Append(r.writeState(ctx, &resp.State, clusterGetResult.Cluster, &data)...)
 }
 
 func (r *ClusterResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -302,21 +311,41 @@ func (r *ClusterResource) Read(ctx context.Context, req resource.ReadRequest, re
 		resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to read cluster, got error: %s", err))
 		return
 	}
-	r.setValues(result.Cluster, &data)
-	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 
-	kubeConfigResourceModel, kErr := r.getKubeConfigResourceModel(result.Cluster.KubeConfig)
-	if kErr != nil {
-		resp.Diagnostics.AddError("Client Error", kErr.Error())
-		return
+	resp.Diagnostics.Append(r.writeState(ctx, &resp.State, result.Cluster, &data)...)
+}
+
+// writeState stores the cluster in data and the state, kubeconfig included.
+func (r *ClusterResource) writeState(ctx context.Context, state *tfsdk.State, cluster *client.Cluster, data *ClusterResourceModel) diag.Diagnostics {
+	var diags diag.Diagnostics
+
+	r.setValues(cluster, data)
+	diags.Append(state.Set(ctx, data)...)
+
+	kubeConfigResourceModel, err := r.getKubeConfigResourceModel(cluster.KubeConfig)
+	if err != nil {
+		diags.AddError("Client Error", err.Error())
+		return diags
 	}
 
-	diags := resp.State.SetAttribute(ctx, path.Root("kubeconfig"), kubeConfigResourceModel)
-	resp.Diagnostics.Append(diags...)
+	diags.Append(state.SetAttribute(ctx, path.Root("kubeconfig"), kubeConfigResourceModel)...)
+	return diags
+}
+
+// refreshState stores the cluster as it is after a failed operation, so the state shows the failed status.
+// It keeps the state as it is if the cluster cannot be read, e.g. after the apply was interrupted.
+func (r *ClusterResource) refreshState(ctx context.Context, state *tfsdk.State, data *ClusterResourceModel) {
+	result, err := r.client.Cluster().Get(ctx, data.ID.ValueInt64())
+	if err != nil {
+		return
+	}
+	// Errors setting the state would only hide the error of the operation.
+	_ = r.writeState(ctx, state, result.Cluster, data)
 }
 
 func (r *ClusterResource) setValues(result *client.Cluster, data *ClusterResourceModel) {
 	data.Name = types.StringValue(result.Name)
+	data.ControlPlaneStatus = types.StringValue(result.ControlPlaneStatus)
 	data.Version = types.StringValue(result.UserVersion)
 	data.PatchVersion = types.StringValue(result.PatchVersion)
 	data.ReleaseChannel = types.StringValue(result.ReleaseChannel)
@@ -379,6 +408,7 @@ func (r *ClusterResource) Update(ctx context.Context, req resource.UpdateRequest
 		_, err = r.client.Operation().PollUntilDone(ctx, result.Operation.ID)
 		if err != nil {
 			resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to update cluster, got error: %s", err))
+			r.refreshState(ctx, &resp.State, &data)
 			return
 		}
 
@@ -388,17 +418,13 @@ func (r *ClusterResource) Update(ctx context.Context, req resource.UpdateRequest
 			return
 		}
 	}
-	r.setValues(result.Cluster, &data)
-	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 
-	kubeConfigResourceModel, kErr := r.getKubeConfigResourceModel(result.Cluster.KubeConfig)
-	if kErr != nil {
-		resp.Diagnostics.AddError("Client Error", kErr.Error())
-		return
+	resp.Diagnostics.Append(r.writeState(ctx, &resp.State, result.Cluster, &data)...)
+
+	if status := result.Cluster.ControlPlaneStatus; slices.Contains(clusterFailedStatuses, status) {
+		resp.Diagnostics.AddError("Rollout Not Retried", rolloutNotRetriedError("Cluster", status,
+			fmt.Sprintf("%s/ui/orgs/%s/clusters/%d/revisions", r.client.Endpoint, r.client.Organization, data.ID.ValueInt64())))
 	}
-
-	diags := resp.State.SetAttribute(ctx, path.Root("kubeconfig"), kubeConfigResourceModel)
-	resp.Diagnostics.Append(diags...)
 }
 
 func (r *ClusterResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

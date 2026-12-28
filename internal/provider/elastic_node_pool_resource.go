@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"terraform-provider-meltcloud/internal/client"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -101,10 +103,10 @@ func elasticNodePoolResourceAttributes() map[string]schema.Attribute {
 			Required:            true,
 		},
 		"status": schema.StringAttribute{
-			MarkdownDescription: "Status of the Elastic Node Pool",
+			MarkdownDescription: rolloutStatusDesc("Elastic Node Pool", elasticNodePoolFailedStatuses) + poolRetryDesc,
 			Computed:            true,
 			PlanModifiers: []planmodifier.String{
-				stringplanmodifier.UseStateForUnknown(),
+				retryFailedRollout(elasticNodePoolFailedStatuses),
 			},
 		},
 		"node_config": schema.SingleNestedAttribute{
@@ -186,16 +188,24 @@ func (r *ElasticNodePoolResource) Create(ctx context.Context, req resource.Creat
 		return
 	}
 
+	// Saved before waiting, so a pool whose creation fails or is interrupted stays in the state, tainted.
 	data.ID = types.Int64Value(result.ElasticNodePool.ID)
+	setElasticNodePoolVersions(result.ElasticNodePool, &data)
+	data.Status = types.StringValue(result.ElasticNodePool.Status)
+	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 
 	if result.Operation != nil {
 		_, err = r.client.Operation().PollUntilDone(ctx, result.Operation.ID)
 		if err != nil {
 			resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to create elastic node pool, got error: %s", err))
+			r.refreshState(ctx, &resp.State, &data)
 			return
 		}
 
-		result, err = r.client.ElasticNodePool().Get(ctx, data.ClusterID.ValueInt64(), result.ElasticNodePool.ID)
+		result, err = r.client.ElasticNodePool().Get(ctx, data.ClusterID.ValueInt64(), data.ID.ValueInt64())
 		if err != nil {
 			resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to read elastic node pool, got error: %s", err))
 			return
@@ -224,18 +234,34 @@ func (r *ElasticNodePoolResource) Read(ctx context.Context, req resource.ReadReq
 		return
 	}
 
-	data.Name = types.StringValue(result.ElasticNodePool.Name)
-	data.ElasticQuotaID = types.Int64Value(result.ElasticNodePool.ElasticQuotaID)
-	data.NodeCount = types.Int64Value(result.ElasticNodePool.NodeCount)
-	setElasticNodePoolVersions(result.ElasticNodePool, &data)
-	data.Status = types.StringValue(result.ElasticNodePool.Status)
-	data.NodeConfig = &NodeConfigModel{
-		VCPUs:     types.Int64Value(result.ElasticNodePool.NodeVCPUs),
-		MemoryMiB: types.Int64Value(result.ElasticNodePool.NodeMemoryMiB),
-		DiskGiB:   types.Int64Value(result.ElasticNodePool.NodeDiskGiB),
-	}
+	setElasticNodePoolValues(result.ElasticNodePool, &data)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+}
+
+// refreshState stores the pool as it is after a failed operation, so the state shows the failed status.
+// It keeps the state as it is if the pool cannot be read, e.g. after the apply was interrupted.
+func (r *ElasticNodePoolResource) refreshState(ctx context.Context, state *tfsdk.State, data *ElasticNodePoolResourceModel) {
+	result, err := r.client.ElasticNodePool().Get(ctx, data.ClusterID.ValueInt64(), data.ID.ValueInt64())
+	if err != nil {
+		return
+	}
+	setElasticNodePoolValues(result.ElasticNodePool, data)
+	// Errors setting the state would only hide the error of the operation.
+	_ = state.Set(ctx, data)
+}
+
+func setElasticNodePoolValues(result *client.ElasticNodePool, data *ElasticNodePoolResourceModel) {
+	data.Name = types.StringValue(result.Name)
+	data.ElasticQuotaID = types.Int64Value(result.ElasticQuotaID)
+	data.NodeCount = types.Int64Value(result.NodeCount)
+	setElasticNodePoolVersions(result, data)
+	data.Status = types.StringValue(result.Status)
+	data.NodeConfig = &NodeConfigModel{
+		VCPUs:     types.Int64Value(result.NodeVCPUs),
+		MemoryMiB: types.Int64Value(result.NodeMemoryMiB),
+		DiskGiB:   types.Int64Value(result.NodeDiskGiB),
+	}
 }
 
 func (r *ElasticNodePoolResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
@@ -265,6 +291,7 @@ func (r *ElasticNodePoolResource) Update(ctx context.Context, req resource.Updat
 		_, err = r.client.Operation().PollUntilDone(ctx, result.Operation.ID)
 		if err != nil {
 			resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to update elastic node pool, got error: %s", err))
+			r.refreshState(ctx, &resp.State, &data)
 			return
 		}
 
@@ -278,6 +305,12 @@ func (r *ElasticNodePoolResource) Update(ctx context.Context, req resource.Updat
 	data.Status = types.StringValue(result.ElasticNodePool.Status)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+
+	if status := result.ElasticNodePool.Status; slices.Contains(elasticNodePoolFailedStatuses, status) {
+		resp.Diagnostics.AddError("Rollout Not Retried", rolloutNotRetriedError("Elastic Node Pool", status,
+			fmt.Sprintf("%s/ui/orgs/%s/clusters/%d/elastic_node_pools/%d/revisions",
+				r.client.Endpoint, r.client.Organization, data.ClusterID.ValueInt64(), data.ID.ValueInt64())))
+	}
 }
 
 func setElasticNodePoolVersions(result *client.ElasticNodePool, data *ElasticNodePoolResourceModel) {

@@ -47,7 +47,7 @@ data "meltcloud_elastic_node_pool" "example_name" {
 - `node_count` (Number) Number of nodes in the node pool
 - `patch_version` (String) Kubernetes patch version of the Elastic Node Pool nodes (Kubelet)
 - `release_channel` (String) Release channel the Kubernetes Bundle is taken from, e.g. `stable`. Set to `manual` to pin the Kubernetes Bundle given in `manual_version`. If not specified, an existing resource keeps its channel. A new pool without a channel follows the channel of its Cluster, or the installation's default channel if the Cluster is pinned.
-- `status` (String) Status of the Elastic Node Pool
+- `status` (String) Status of the Elastic Node Pool, e.g. `ready`. If it is `create_cancelled`, `create_failed`, `update_cancelled` or `update_failed`, the last change did not finish rolling out, and the other attributes show the configuration of that change, not the one running.
 - `version` (String) Kubernetes minor version of the Elastic Node Pool nodes (Kubelet). Required unless `release_channel` is `manual`.
 
 <a id="nestedatt--node_config"></a>

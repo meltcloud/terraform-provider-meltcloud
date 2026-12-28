@@ -62,7 +62,7 @@ func (d *ClusterDataSource) Schema(ctx context.Context, req datasource.SchemaReq
 
 		Attributes: withLookupAttributes(map[string]schema.Attribute{
 			"control_plane_status": schema.StringAttribute{
-				MarkdownDescription: "Control Plane Status of the Cluster",
+				MarkdownDescription: rolloutStatusDesc("cluster control plane", clusterFailedStatuses),
 				Computed:            true,
 			},
 			"version": schema.StringAttribute{

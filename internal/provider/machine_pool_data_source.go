@@ -69,7 +69,7 @@ func (d *MachinePoolDataSource) Schema(ctx context.Context, req datasource.Schem
 				Computed:            true,
 			},
 			"status": schema.StringAttribute{
-				MarkdownDescription: "Status of the Machine Pool",
+				MarkdownDescription: rolloutStatusDesc("Machine Pool", machinePoolFailedStatuses),
 				Computed:            true,
 			},
 		}, machinePoolResourceAttributes()["id"].GetMarkdownDescription(), machinePoolResourceAttributes()["name"].GetMarkdownDescription()),

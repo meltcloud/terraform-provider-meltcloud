@@ -117,7 +117,13 @@ func (r *ElasticFleetResource) Create(ctx context.Context, req resource.CreateRe
 		return
 	}
 
+	// Saved before waiting, so a fleet whose creation fails or is interrupted stays in the state, tainted.
 	data.ID = types.Int64Value(result.ElasticFleet.ID)
+	data.Status = types.StringValue(result.ElasticFleet.Status)
+	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 
 	if result.Operation != nil {
 		_, err = r.client.Operation().PollUntilDone(ctx, result.Operation.ID)
@@ -132,11 +138,8 @@ func (r *ElasticFleetResource) Create(ctx context.Context, req resource.CreateRe
 			return
 		}
 		data.Status = types.StringValue(getResult.ElasticFleet.Status)
-	} else {
-		data.Status = types.StringValue(result.ElasticFleet.Status)
+		resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 	}
-
-	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
 func (r *ElasticFleetResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {

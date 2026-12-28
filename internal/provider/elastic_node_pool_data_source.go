@@ -82,7 +82,7 @@ func (d *ElasticNodePoolDataSource) Schema(ctx context.Context, req datasource.S
 				Computed:            true,
 			},
 			"status": schema.StringAttribute{
-				MarkdownDescription: elasticNodePoolResourceAttributes()["status"].GetMarkdownDescription(),
+				MarkdownDescription: rolloutStatusDesc("Elastic Node Pool", elasticNodePoolFailedStatuses),
 				Computed:            true,
 			},
 			"node_config": schema.SingleNestedAttribute{

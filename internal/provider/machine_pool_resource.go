@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"terraform-provider-meltcloud/internal/client"
 
@@ -41,6 +42,7 @@ type MachinePoolResourceModel struct {
 	ReleaseChannel   types.String `tfsdk:"release_channel"`
 	ManualVersion    types.String `tfsdk:"manual_version"`
 	KubernetesBundle types.String `tfsdk:"kubernetes_bundle"`
+	Status           types.String `tfsdk:"status"`
 }
 
 func (r *MachinePoolResource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -80,6 +82,13 @@ func machinePoolResourceAttributes() map[string]schema.Attribute {
 			"or the installation's default channel if the Cluster is pinned."),
 		"manual_version":    manualVersionAttribute(),
 		"kubernetes_bundle": kubernetesBundleAttribute(),
+		"status": schema.StringAttribute{
+			MarkdownDescription: rolloutStatusDesc("Machine Pool", machinePoolFailedStatuses) + poolRetryDesc,
+			Computed:            true,
+			PlanModifiers: []planmodifier.String{
+				retryFailedRollout(machinePoolFailedStatuses),
+			},
+		},
 	}
 }
 
@@ -138,7 +147,7 @@ func (r *MachinePoolResource) Create(ctx context.Context, req resource.CreateReq
 	}
 
 	data.ID = types.Int64Value(result.MachinePool.ID)
-	setMachinePoolVersions(result.MachinePool, &data)
+	setMachinePoolValues(result.MachinePool, &data)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
@@ -163,7 +172,7 @@ func (r *MachinePoolResource) Read(ctx context.Context, req resource.ReadRequest
 	}
 
 	data.Name = types.StringValue(result.MachinePool.Name)
-	setMachinePoolVersions(result.MachinePool, &data)
+	setMachinePoolValues(result.MachinePool, &data)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
@@ -193,6 +202,11 @@ func (r *MachinePoolResource) Update(ctx context.Context, req resource.UpdateReq
 		_, err = r.client.Operation().PollUntilDone(ctx, result.Operation.ID)
 		if err != nil {
 			resp.Diagnostics.AddError("Client Error", fmt.Sprintf("Unable to update machine pool, got error: %s", err))
+			// Stores the failed status, if the pool can still be read. Errors doing so would only hide the one above.
+			if result, err := r.client.MachinePool().Get(ctx, data.ClusterId.ValueInt64(), data.ID.ValueInt64()); err == nil {
+				setMachinePoolValues(result.MachinePool, &data)
+				_ = resp.State.Set(ctx, &data)
+			}
 			return
 		}
 
@@ -202,17 +216,24 @@ func (r *MachinePoolResource) Update(ctx context.Context, req resource.UpdateReq
 			return
 		}
 	}
-	setMachinePoolVersions(result.MachinePool, &data)
+	setMachinePoolValues(result.MachinePool, &data)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+
+	if status := result.MachinePool.Status; slices.Contains(machinePoolFailedStatuses, status) {
+		resp.Diagnostics.AddError("Rollout Not Retried", rolloutNotRetriedError("Machine Pool", status,
+			fmt.Sprintf("%s/ui/orgs/%s/clusters/%d/machine_pools/%d/revisions",
+				r.client.Endpoint, r.client.Organization, data.ClusterId.ValueInt64(), data.ID.ValueInt64())))
+	}
 }
 
-func setMachinePoolVersions(result *client.MachinePool, data *MachinePoolResourceModel) {
+func setMachinePoolValues(result *client.MachinePool, data *MachinePoolResourceModel) {
 	data.Version = types.StringValue(result.UserVersion)
 	data.PatchVersion = types.StringValue(result.PatchVersion)
 	data.ReleaseChannel = types.StringValue(result.ReleaseChannel)
 	data.ManualVersion = types.StringPointerValue(result.ManualVersion)
 	data.KubernetesBundle = types.StringValue(result.KubernetesBundle)
+	data.Status = types.StringValue(result.Status)
 }
 
 func (r *MachinePoolResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

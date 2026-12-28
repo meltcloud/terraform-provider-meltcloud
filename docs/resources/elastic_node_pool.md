@@ -69,7 +69,7 @@ resource "meltcloud_elastic_node_pool" "example" {
 - `id` (Number) Internal ID of the Elastic Node Pool on meltcloud
 - `kubernetes_bundle` (String) Name of the Kubernetes Bundle currently applied, e.g. `1.35.5-melt.30`
 - `patch_version` (String) Kubernetes patch version of the Elastic Node Pool nodes (Kubelet)
-- `status` (String) Status of the Elastic Node Pool
+- `status` (String) Status of the Elastic Node Pool, e.g. `ready`. If it is `create_cancelled`, `create_failed`, `update_cancelled` or `update_failed`, the last change did not finish rolling out, and the other attributes show the configuration of that change, not the one running. The next apply plans to roll it out again, but foundry does not roll out an unchanged configuration again: the apply fails until the last revision is reapplied in the console or the configuration changes.
 
 <a id="nestedatt--node_config"></a>
 ### Nested Schema for `node_config`

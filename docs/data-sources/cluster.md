@@ -36,7 +36,7 @@ data "meltcloud_cluster" "example_name" {
 
 - `addon_core_dns` (Boolean) Whether the CoreDNS Addon is enabled
 - `addon_kube_proxy` (Boolean) Whether the kube-proxy Addon is enabled
-- `control_plane_status` (String) Control Plane Status of the Cluster
+- `control_plane_status` (String) Status of the cluster control plane, e.g. `ready`. If it is `update_cancelled`, the last change did not finish rolling out, and the other attributes show the configuration of that change, not the one running.
 - `dns_service_ip` (String) IP for the DNS service. If not specified, it is derived from the service CIDR automatically.
 - `high_availability` (Boolean) Runs the control plane with multiple replicas, see [Enable High Availability](https://docs.meltcloud.io/tasks/clusters/high-availability). Available once the Nest is [scaled out](https://docs.meltcloud.io/tasks/nest/scale-out). Changing it grows or shrinks the control plane in place, without replacing the Cluster
 - `kubeconfig` (Attributes, Sensitive) (see [below for nested schema](#nestedatt--kubeconfig))
