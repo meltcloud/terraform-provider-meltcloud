@@ -48,7 +48,7 @@ resource "meltcloud_cluster" "example_dev" {
 resource "meltcloud_cluster" "example_pinned" {
   name            = "melt06"
   release_channel = "manual"
-  manual_version  = "1.35.5-melt.30"
+  manual_version  = "1.35.12-melt.3"
 }
 
 # create cluster without kube-proxy, for a CNI that replaces it such as Cilium
@@ -98,7 +98,7 @@ resource "helm_release" "cilium" {
 - `addon_kube_proxy` (Boolean) Enable the kube-proxy Addon. Changing it adds or removes the Addon in place, see [Configure Add-ons](https://docs.meltcloud.io/tasks/clusters/addons). Turning it off breaks Service routing unless the CNI replaces it, such as Cilium's kube-proxy replacement
 - `dns_service_ip` (String) IP for the DNS service. If not specified, it is derived from the service CIDR automatically.
 - `high_availability` (Boolean) Runs the control plane with multiple replicas, see [Enable High Availability](https://docs.meltcloud.io/tasks/clusters/high-availability). Available once the Nest is [scaled out](https://docs.meltcloud.io/tasks/nest/scale-out). Changing it grows or shrinks the control plane in place, without replacing the Cluster
-- `manual_version` (String) Kubernetes Bundle to pin, e.g. `1.35.5-melt.30`. Required if `release_channel` is `manual`, must not be set otherwise.
+- `manual_version` (String) Kubernetes Bundle to pin, e.g. `1.35.12-melt.3`. Required if `release_channel` is `manual`, must not be set otherwise.
 - `pod_cidr` (String) CIDR for the Kubernetes Pods. If not specified, a default will be assigned automatically.
 - `release_channel` (String) Release channel the Kubernetes Bundle is taken from, e.g. `stable`. Set to `manual` to pin the Kubernetes Bundle given in `manual_version`. If not specified, an existing resource keeps its channel. A new Cluster without a channel follows the installation's default channel. Switching to another channel without changing `version` moves the Cluster to the newest Kubernetes Bundle of that channel on its minor version.
 - `service_cidr` (String) CIDR for the Kubernetes Services. If not specified, a default will be assigned automatically.
@@ -110,7 +110,7 @@ resource "helm_release" "cilium" {
 - `kubeconfig` (Attributes, Sensitive) Kubeconfig values for the admin user (see [below for nested schema](#nestedatt--kubeconfig))
 - `kubeconfig_raw` (String, Sensitive) Kubeconfig file for the admin user
 - `kubeconfig_user_raw` (String, Sensitive) Kubeconfig file for the regular (OIDC) users
-- `kubernetes_bundle` (String) Name of the Kubernetes Bundle currently applied, e.g. `1.35.5-melt.30`
+- `kubernetes_bundle` (String) Name of the Kubernetes Bundle currently applied, e.g. `1.35.12-melt.3`
 - `patch_version` (String) Kubernetes patch version of the cluster control plane
 
 <a id="nestedatt--kubeconfig"></a>

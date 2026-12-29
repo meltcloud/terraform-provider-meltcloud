@@ -33,7 +33,7 @@ resource "meltcloud_cluster" "example_dev" {
 resource "meltcloud_cluster" "example_pinned" {
   name            = "melt06"
   release_channel = "manual"
-  manual_version  = "1.35.5-melt.30"
+  manual_version  = "1.35.12-melt.3"
 }
 
 # create cluster without kube-proxy, for a CNI that replaces it such as Cilium

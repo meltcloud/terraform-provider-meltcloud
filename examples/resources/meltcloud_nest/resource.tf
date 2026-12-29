@@ -5,5 +5,5 @@ import {
 }
 
 resource "meltcloud_nest" "this" {
-  version = "1.35.3-nest.67"
+  version = "1.36.8-nest.3"
 }
