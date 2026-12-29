@@ -17,7 +17,7 @@ const releaseChannelManual = "manual"
 
 var bundleMinorPattern = regexp.MustCompile(`^(\d+\.\d+)\.\d+`)
 
-// bundleMinor returns the Kubernetes minor version of a Kubernetes Bundle name, e.g. 1.35 for 1.35.5-melt.30.
+// bundleMinor returns the Kubernetes minor version of a Kubernetes Bundle name, e.g. 1.35 for 1.35.12-melt.3.
 func bundleMinor(bundle string) (string, bool) {
 	match := bundleMinorPattern.FindStringSubmatch(bundle)
 	if match == nil {
@@ -56,14 +56,14 @@ func releaseChannelAttribute(extraDesc string) schema.StringAttribute {
 
 func manualVersionAttribute() schema.StringAttribute {
 	return schema.StringAttribute{
-		MarkdownDescription: "Kubernetes Bundle to pin, e.g. `1.35.5-melt.30`. Required if `release_channel` is `manual`, must not be set otherwise.",
+		MarkdownDescription: "Kubernetes Bundle to pin, e.g. `1.35.12-melt.3`. Required if `release_channel` is `manual`, must not be set otherwise.",
 		Optional:            true,
 	}
 }
 
 func kubernetesBundleAttribute() schema.StringAttribute {
 	return schema.StringAttribute{
-		MarkdownDescription: "Name of the Kubernetes Bundle currently applied, e.g. `1.35.5-melt.30`",
+		MarkdownDescription: "Name of the Kubernetes Bundle currently applied, e.g. `1.35.12-melt.3`",
 		Computed:            true,
 	}
 }
@@ -135,7 +135,7 @@ func validateReleaseChannel(releaseChannel, manualVersion, version types.String)
 		diags.AddAttributeError(
 			path.Root("manual_version"),
 			"Invalid Attribute Value",
-			"manual_version must be a Kubernetes Bundle name, e.g. \"1.35.5-melt.30\".",
+			"manual_version must be a Kubernetes Bundle name, e.g. \"1.35.12-melt.3\".",
 		)
 		return diags
 	}

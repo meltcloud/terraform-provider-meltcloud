@@ -41,8 +41,8 @@ data "meltcloud_elastic_node_pool" "example_name" {
 ### Read-Only
 
 - `elastic_quota_id` (Number) ID of the Elastic Quota backing the node pool
-- `kubernetes_bundle` (String) Name of the Kubernetes Bundle currently applied, e.g. `1.35.5-melt.30`
-- `manual_version` (String) Kubernetes Bundle to pin, e.g. `1.35.5-melt.30`. Required if `release_channel` is `manual`, must not be set otherwise.
+- `kubernetes_bundle` (String) Name of the Kubernetes Bundle currently applied, e.g. `1.35.12-melt.3`
+- `manual_version` (String) Kubernetes Bundle to pin, e.g. `1.35.12-melt.3`. Required if `release_channel` is `manual`, must not be set otherwise.
 - `node_config` (Attributes) Per-node resource configuration (see [below for nested schema](#nestedatt--node_config))
 - `node_count` (Number) Number of nodes in the node pool
 - `patch_version` (String) Kubernetes patch version of the Elastic Node Pool nodes (Kubelet)

@@ -44,14 +44,14 @@ resource "meltcloud_machine_pool" "example" {
 
 ### Optional
 
-- `manual_version` (String) Kubernetes Bundle to pin, e.g. `1.35.5-melt.30`. Required if `release_channel` is `manual`, must not be set otherwise.
+- `manual_version` (String) Kubernetes Bundle to pin, e.g. `1.35.12-melt.3`. Required if `release_channel` is `manual`, must not be set otherwise.
 - `release_channel` (String) Release channel the Kubernetes Bundle is taken from, e.g. `stable`. Set to `manual` to pin the Kubernetes Bundle given in `manual_version`. If not specified, an existing resource keeps its channel. A new pool without a channel follows the channel of its Cluster, or the installation's default channel if the Cluster is pinned.
 - `version` (String) Kubernetes minor version of the machine pool (Kubelet). Required unless `release_channel` is `manual`.
 
 ### Read-Only
 
 - `id` (Number) Internal ID of the Machine Pool on meltcloud
-- `kubernetes_bundle` (String) Name of the Kubernetes Bundle currently applied, e.g. `1.35.5-melt.30`
+- `kubernetes_bundle` (String) Name of the Kubernetes Bundle currently applied, e.g. `1.35.12-melt.3`
 - `patch_version` (String) Kubernetes patch version of the machine pool (Kubelet)
 
 ## Import
